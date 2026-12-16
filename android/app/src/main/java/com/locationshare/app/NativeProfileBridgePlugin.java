@@ -70,10 +70,13 @@ public class NativeProfileBridgePlugin extends Plugin {
     private void beginSharing() {
         // 앱 화면이 떠 있는 지금 시작해야 "앱 사용 중" 위치 권한만으로도 서비스가 위치를 받는다.
         LocationWatchdogReceiver.startTick(getContext());
+        LocationHeartbeatWorker.schedule(getContext());
     }
 
     private void stopSharing() {
         LocationWatchdog.cancel(getContext());
+        LocationHeartbeatWorker.cancel(getContext());
+        SharingStoppedNotifier.cancel(getContext());
         getContext().stopService(new Intent(getContext(), BootLocationForegroundService.class));
     }
 }

@@ -18,5 +18,6 @@ public class BootReceiver extends BroadcastReceiver {
                 && !"com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) return;
         if (!ProfileStore.isSharingEnabled(context) || !ProfileStore.hasValidProfile(context)) return;
         LocationWatchdogReceiver.startTick(context);
+        LocationHeartbeatWorker.schedule(context);
     }
 }

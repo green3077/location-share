@@ -6,8 +6,8 @@ window.addEventListener("error", (e) => {
   } catch (ignored) {}
 });
 
-const APP_VERSION_CODE = 21; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
-const APP_VERSION_NAME = "1.20";
+const APP_VERSION_CODE = 22; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
+const APP_VERSION_NAME = "1.21";
 const UPDATE_MANIFEST_URL = "https://green3077.github.io/location-share/version.json";
 
 const GATE_KEY = "ls_gate_v1";
@@ -723,7 +723,9 @@ function renderConnectionCheck(m) {
   box.classList.add("connection-lost");
   const minutesSince = m.updatedAt ? Math.floor((Date.now() - m.updatedAt) / 60000) : null;
   const timeText = minutesSince != null ? minutesSince + "분 전" : "기록 없음";
-  box.textContent = "🔴 신호 없음 (마지막 갱신: " + timeText + "). 새 신호가 오면 이 화면이 자동으로 갱신됩니다.";
+  const reasons = diagReasons(m.diag);
+  const reasonText = reasons.length ? "\n원인 추정: " + reasons.join(", ") : "";
+  box.textContent = "🔴 신호 없음 (마지막 갱신: " + timeText + "). 새 신호가 오면 이 화면이 자동으로 갱신됩니다." + reasonText;
   if (typeof m.lat !== "number" || typeof m.lng !== "number") return;
   // 주소는 역지오코딩이 필요해 바로 못 채우므로, 시간 정보를 먼저 보여준 뒤 주소가
   // 도착하면 "마지막으로 신호 받은 위치"로 합쳐서 보여준다.
@@ -735,8 +737,31 @@ function renderConnectionCheck(m) {
       "🔴 신호 없음 (마지막 갱신: " +
       timeText +
       ")\n마지막으로 신호 받은 위치: " +
-      (address || "주소를 찾을 수 없습니다.");
+      (address || "주소를 찾을 수 없습니다.") +
+      reasonText;
   });
+}
+
+// v1.21부터 앱이 위치와 함께 올리는 그 폰의 상태(diag)를 보고, 신호가 끊긴 원인을 사람이 읽을 수
+// 있게 풀어준다. diag가 없으면 v1.20 이하(또는 웹)라서 원인을 알 수 없다.
+function diagReasons(d) {
+  if (!d) return ["앱이 예전 버전(v1.20 이하)이거나 웹으로 접속 중 - 최신 앱으로 업데이트 필요"];
+  const r = [];
+  if (d.stop === "no_location_permission" || d.loc === false) r.push("위치 권한이 꺼져 있음");
+  else if (d.bg === false) r.push('위치 권한이 "항상 허용"이 아님');
+  if (d.batt === false) r.push("배터리 최적화 대상(절전 기능이 앱을 멈출 수 있음)");
+  if (d.exact === false) r.push("알람 권한 꺼짐");
+  if (d.notif === false) r.push("알림이 꺼져 있음");
+  const ver = (v) => String(v || "").split(".").map((n) => parseInt(n, 10) || 0);
+  const [a1, a2] = ver(d.v), [b1, b2] = ver(APP_VERSION_NAME);
+  if (d.v && (a1 < b1 || (a1 === b1 && a2 < b2))) r.push("앱 버전 " + d.v + " (최신 " + APP_VERSION_NAME + ")");
+  if (!r.length) {
+    r.push(
+      "폰 설정은 정상 - 폰이 꺼졌거나, 인터넷이 끊겼거나, 앱이 강제 종료되었을 수 있음" +
+        (/samsung/i.test(d.maker || "") ? ' (삼성: 배터리 > 백그라운드 사용 제한 > "절전 예외 앱"에 추가 권장)' : "")
+    );
+  }
+  return r;
 }
 
 // 이름 클릭 시 지도 이동과 별개로, 해당 위치의 사람이 읽을 수 있는 주소도 함께 보여준다.
@@ -1102,6 +1127,8 @@ async function refreshBatteryCard() {
     row(st.batteryOptimizationIgnored, "배터리 최적화 제외"),
     row(st.exactAlarms, "3분 주기 알람"),
     row(st.notifications, '알림 표시 ("위치 공유 중" 알림을 끄면 일부 기기에서 서비스가 정리됨)'),
+    `<div style="margin-top:6px">삼성폰: 설정 > 배터리 > 백그라운드 사용 제한 > <b>"절전 예외 앱"</b>에 이 앱을 추가하세요. 며칠 앱을 안 열면 삼성이 자동으로 "절전 앱"으로 넣어 신호가 끊길 수 있습니다.</div>`,
+    `<div>앱을 "강제 종료"하면 다시 열 때까지 공유가 멈춥니다(최근 앱 목록에서 밀어서 닫는 건 괜찮음).</div>`,
     `<div style="margin-top:6px">마지막으로 내 위치를 보낸 시각: ${lastSent}</div>`,
   ].join("");
   $("#btnBgLocation").classList.toggle("hidden", st.backgroundLocation && st.locationGranted && st.notifications);
