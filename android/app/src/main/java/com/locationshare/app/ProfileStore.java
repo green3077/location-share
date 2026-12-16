@@ -22,6 +22,7 @@ final class ProfileStore {
     private static final String KEY_LAST_ACCURACY = "lastAccuracy";
     private static final String KEY_STOP_REASON = "stopReason";
     private static final String KEY_STOP_REASON_AT = "stopReasonAt";
+    private static final String KEY_ADMIN = "admin";
 
     private ProfileStore() {}
 
@@ -41,6 +42,15 @@ final class ProfileStore {
 
     static boolean isSharingEnabled(Context context) {
         return prefs(context).getBoolean(KEY_SHARING_ENABLED, false);
+    }
+
+    // 관리자 폰에서만 위치 공유 중단 알림을 띄운다(가족 폰에는 앱 관련 알림이 뜨지 않게).
+    static void setAdmin(Context context, boolean admin) {
+        prefs(context).edit().putBoolean(KEY_ADMIN, admin).apply();
+    }
+
+    static boolean isAdmin(Context context) {
+        return prefs(context).getBoolean(KEY_ADMIN, false);
     }
 
     static String getMemberId(Context context) {

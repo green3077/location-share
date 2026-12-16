@@ -321,7 +321,7 @@ public class BootLocationForegroundService extends Service {
             // IMPORTANCE_LOW: 소리/진동 없이 표시만. MIN은 일부 기기에서 포그라운드 서비스를 덜
             // 중요하게 취급해 정리 대상이 되기 쉬워서 쓰지 않는다.
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "위치 공유", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "백그라운드 동기화", NotificationManager.IMPORTANCE_LOW);
             channel.setShowBadge(false);
             if (manager != null) manager.createNotificationChannel(channel);
         }
@@ -333,8 +333,10 @@ public class BootLocationForegroundService extends Service {
                 this, 0, launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("위치 공유 중")
-                .setContentText("친구들에게 내 위치를 공유하고 있습니다.")
+                // 포그라운드 서비스는 안드로이드가 알림을 강제하므로 완전히 숨길 수는 없다.
+                // 가족이 봐도 위치 공유 앱임이 드러나지 않도록 중립적인 문구로 둔다.
+                .setContentTitle("동기화 중")
+                .setContentText("백그라운드에서 실행 중입니다.")
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setOngoing(true)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

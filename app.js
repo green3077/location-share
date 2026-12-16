@@ -2,17 +2,44 @@
 // 그런 침묵 실패를 눈에 보이는 토스트로 바꿔 원인을 바로 알 수 있게 한다.
 window.addEventListener("error", (e) => {
   try {
-    if (typeof toast === "function") toast("오류: " + (e.message || "알 수 없음"), 6000);
+    if (typeof adminToast === "function") adminToast("오류: " + (e.message || "알 수 없음"), 6000);
   } catch (ignored) {}
 });
 
-const APP_VERSION_CODE = 22; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
-const APP_VERSION_NAME = "1.21";
+const APP_VERSION_CODE = 23; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
+const APP_VERSION_NAME = "1.22";
 const UPDATE_MANIFEST_URL = "https://green3077.github.io/location-share/version.json";
 
 const GATE_KEY = "ls_gate_v1";
 const ACCESS_ID = "6003";
 const ACCESS_PASSWORD = "6003";
+
+// 관리자(앱 주인) 전용 모드. 가족 사용자 화면에는 위치 공유 앱과 관련된 어떤 정보/진단/오류도
+// 보이지 않는다. 관리자만 숨겨진 방법으로 이 모드를 켜서 끊김 원인, 점검 카드, 연결 기록,
+// 업데이트, 오류 메시지를 볼 수 있다.
+//   켜는 법: 메인 화면 맨 위 그룹 코드를 빠르게 7번 누른 뒤, 관리자 코드를 입력.
+//   끄는 법: 같은 방법으로 다시 7번 누르면 해제.
+// 코드는 아래 ADMIN_CODE를 바꾸면 된다(공개 저장소이므로 코드만으로 완벽한 비밀은 아님).
+const ADMIN_CODE = "3077";
+const ADMIN_KEY = "ls_admin_v1";
+function isAdmin() {
+  try {
+    return localStorage.getItem(ADMIN_KEY) === "1";
+  } catch (e) {
+    return false;
+  }
+}
+function setAdmin(on) {
+  try {
+    if (on) localStorage.setItem(ADMIN_KEY, "1");
+    else localStorage.removeItem(ADMIN_KEY);
+  } catch (e) {}
+  syncNativeProfile(); // 네이티브(중단 알림)에도 관리자 여부를 반영
+}
+// 관리자에게만 토스트를 띄운다(가족에게는 앱 관련 문구가 뜨지 않도록).
+function adminToast(message, duration) {
+  if (isAdmin() && typeof toast === "function") toast(message, duration);
+}
 const CONSENT_KEY = "ls_consent_v1";
 const PROFILE_KEY = "ls_profile_v1";
 const UPDATE_INTERVAL_MS = 3 * 60 * 1000; // 3분마다 위치 갱신 (웹: 탭이 열려있을 때만. 네이티브: BootLocationForegroundService가 같은 3분 간격을 쓴다 - android/.../BootLocationForegroundService.java의 UPDATE_INTERVAL_MS와 항상 같이 맞출 것)
@@ -188,6 +215,7 @@ function syncNativeProfile() {
     name: profile.name,
     groupCode: profile.groupCode,
     databaseURL: firebaseConfig.databaseURL,
+    admin: isAdmin(),
   };
   const payloadJSON = JSON.stringify(payload);
   if (payloadJSON === lastSyncedProfileJSON) return;
@@ -198,7 +226,7 @@ function syncNativeProfile() {
     // 예전엔 조용히 무시해서, 위치 권한을 거부해도 "공유 켜짐" 토글만 보이고 실제로는
     // 아무것도 공유되지 않았다.
     if (wasSharing) {
-      toast("위치 공유를 시작하지 못했습니다 - 위치 권한을 허용했는지 확인해주세요.");
+      adminToast("위치 공유를 시작하지 못했습니다 - 위치 권한을 허용했는지 확인해주세요.");
       profile.sharingEnabled = false;
       saveProfile(profile);
       if ($("#sharingToggle")) $("#sharingToggle").checked = false;
@@ -235,7 +263,7 @@ function init() {
     db = firebase.database();
   } catch (e) {
     console.warn("firebase init failed", e);
-    toast("초기화에 실패했습니다: " + (e && e.message ? e.message : e));
+    adminToast("초기화에 실패했습니다: " + (e && e.message ? e.message : e));
     return;
   }
 
@@ -303,11 +331,15 @@ function bindStaticHandlers() {
     $("#settingsGroupCode").value = profile.groupCode;
     $("#sharingToggle").checked = profile.sharingEnabled;
     $("#mapProviderSelect").value = getMapProvider();
-    if (IS_NATIVE) {
-      $("#updateCard").classList.remove("hidden");
+    const admin = isAdmin();
+    $("#updateCard").classList.toggle("hidden", !(IS_NATIVE && admin));
+    $("#autoStartCard").classList.toggle("hidden", !(IS_NATIVE && admin));
+    $("#connectionLogCard").classList.toggle("hidden", !admin);
+    if (IS_NATIVE && admin) {
       $("#appVersionText").textContent = "현재 버전: " + APP_VERSION_NAME;
       refreshBatteryCard();
-      $("#autoStartCard").classList.remove("hidden");
+    } else {
+      $("#batteryCard").classList.add("hidden");
     }
     pushScreen("screen-settings");
   });
@@ -399,8 +431,28 @@ function bindStaticHandlers() {
     goBackScreen();
   });
 
+  let adminTapCount = 0;
+  let adminTapTimer = null;
   $("#groupCodeDisplay").addEventListener("click", () => {
     navigator.clipboard.writeText(profile.groupCode).then(() => toast("그룹 코드를 복사했습니다."));
+    adminTapCount++;
+    clearTimeout(adminTapTimer);
+    adminTapTimer = setTimeout(() => { adminTapCount = 0; }, 2000);
+    if (adminTapCount < 7) return;
+    adminTapCount = 0;
+    if (isAdmin()) {
+      setAdmin(false);
+      toast("관리자 모드를 껐습니다.");
+      return;
+    }
+    confirmDialog("관리자 코드를 입력하세요.", { input: true, okText: "확인", cancelText: "취소" }).then((val) => {
+      if (val === ADMIN_CODE) {
+        setAdmin(true);
+        toast("관리자 모드를 켰습니다. 설정에서 진단 정보를 볼 수 있습니다.", 4000);
+      } else if (val !== false && val != null) {
+        toast("코드가 올바르지 않습니다.");
+      }
+    });
   });
 
   $("#btnConnectionLog").addEventListener("click", () => {
@@ -442,14 +494,14 @@ function bindStaticHandlers() {
       maybeLogConnectionStatuses(false);
       refreshOnForeground();
       // 설정 화면에서 권한을 바꾸고 돌아왔을 수 있으므로 점검 카드를 다시 확인한다.
-      if (IS_NATIVE && !$("#batteryCard").classList.contains("hidden")) refreshBatteryCard();
+      if (IS_NATIVE && isAdmin() && !$("#batteryCard").classList.contains("hidden")) refreshBatteryCard();
     }
   });
 }
 
 function startApp() {
   if (nativePluginError) {
-    toast("앱 내부 오류로 위치 공유를 시작할 수 없습니다 (" + nativePluginError + "). 개발자에게 알려주세요.", 10000);
+    adminToast("앱 내부 오류로 위치 공유를 시작할 수 없습니다 (" + nativePluginError + "). 개발자에게 알려주세요.", 10000);
   }
   syncNativeProfile(); // 기존 설치본(이 필드가 생기기 전)도 네이티브 저장소에 반영
   requestNotificationPermission();
@@ -723,7 +775,7 @@ function renderConnectionCheck(m) {
   box.classList.add("connection-lost");
   const minutesSince = m.updatedAt ? Math.floor((Date.now() - m.updatedAt) / 60000) : null;
   const timeText = minutesSince != null ? minutesSince + "분 전" : "기록 없음";
-  const reasons = diagReasons(m.diag);
+  const reasons = isAdmin() ? diagReasons(m.diag) : [];
   const reasonText = reasons.length ? "\n원인 추정: " + reasons.join(", ") : "";
   box.textContent = "🔴 신호 없음 (마지막 갱신: " + timeText + "). 새 신호가 오면 이 화면이 자동으로 갱신됩니다." + reasonText;
   if (typeof m.lat !== "number" || typeof m.lng !== "number") return;
@@ -883,7 +935,7 @@ async function pollMembersRest(myGeneration, isFirst) {
     // 실시간도 아직 아무 값을 못 받았다면 원인을 화면에 보여준다(같은 실행 중 한 번만).
     if (!lastSdkMembersAt && !membersErrorShown) {
       membersErrorShown = true;
-      toast(lastMembersError + " - 인터넷 연결을 확인해주세요.", 6000);
+      adminToast(lastMembersError + " - 인터넷 연결을 확인해주세요.", 6000);
     }
   }
 }
@@ -1073,6 +1125,7 @@ async function getReliabilityStatus() {
 
 async function maybeAskForReliabilitySettings() {
   if (!IS_NATIVE || !BatteryOptimizationBridge || reliabilityPromptShownThisLaunch) return;
+  if (!isAdmin()) return; // 가족 화면에는 위치 공유 관련 안내를 띄우지 않는다(관리자 설정 시에만)
   if (!profile || !profile.sharingEnabled) return;
   // 첫 실행 때 위치 권한 다이얼로그(NativeProfileBridge)가 먼저 끝나도록 잠깐 기다린다.
   await new Promise((r) => setTimeout(r, 3000));
