@@ -21,6 +21,8 @@ final class SharingStoppedNotifier {
     private SharingStoppedNotifier() {}
 
     static void show(Context ctx, String text) {
+        // 가족 폰에는 위치 공유 관련 알림이 절대 뜨지 않게 한다 - 관리자 폰에서만 표시.
+        if (!ProfileStore.isAdmin(ctx)) return;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 NotificationManager nm = ctx.getSystemService(NotificationManager.class);

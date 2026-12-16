@@ -37,6 +37,7 @@ public class NativeProfileBridgePlugin extends Plugin {
         String groupCode = call.getString("groupCode");
         String databaseURL = call.getString("databaseURL");
 
+        ProfileStore.setAdmin(getContext(), Boolean.TRUE.equals(call.getBoolean("admin", false)));
         ProfileStore.save(getContext(), sharingEnabled, memberId, name, groupCode, databaseURL);
 
         if (!sharingEnabled || memberId == null || groupCode == null || databaseURL == null) {
