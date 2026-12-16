@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.22",
+  "versionCode": 24,
+  "versionName": "1.23",
   "apkUrl": "https://green3077.github.io/location-share/location-share.apk",
-  "notes": "가족 화면에서는 위치 공유 앱 관련 정보(진단/오류/점검/연결기록/버전)가 보이지 않도록 정리했습니다. 관리자만 숨겨진 방법으로 확인할 수 있습니다."
+  "notes": "관리자 코드 변경(내부 설정). 기능 변화는 없습니다."
 }
