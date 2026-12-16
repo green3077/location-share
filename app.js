@@ -6,8 +6,8 @@ window.addEventListener("error", (e) => {
   } catch (ignored) {}
 });
 
-const APP_VERSION_CODE = 23; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
-const APP_VERSION_NAME = "1.22";
+const APP_VERSION_CODE = 24; // android/app/build.gradle의 versionCode와 항상 같이 올릴 것
+const APP_VERSION_NAME = "1.23";
 const UPDATE_MANIFEST_URL = "https://green3077.github.io/location-share/version.json";
 
 const GATE_KEY = "ls_gate_v1";
@@ -20,7 +20,7 @@ const ACCESS_PASSWORD = "6003";
 //   켜는 법: 메인 화면 맨 위 그룹 코드를 빠르게 7번 누른 뒤, 관리자 코드를 입력.
 //   끄는 법: 같은 방법으로 다시 7번 누르면 해제.
 // 코드는 아래 ADMIN_CODE를 바꾸면 된다(공개 저장소이므로 코드만으로 완벽한 비밀은 아님).
-const ADMIN_CODE = "3077";
+const ADMIN_CODE = "6003";
 const ADMIN_KEY = "ls_admin_v1";
 function isAdmin() {
   try {
