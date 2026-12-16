@@ -32,13 +32,7 @@ import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.Priority;
 import com.google.android.gms.tasks.CancellationTokenSource;
 
-import org.json.JSONObject;
 
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -66,7 +60,6 @@ public class BootLocationForegroundService extends Service {
     private static final int NOTIFICATION_ID = 1001;
 
     static final long UPDATE_INTERVAL_MS = 3 * 60 * 1000L;
-    private static final long LOCATION_HISTORY_INTERVAL_MS = 20 * 60 * 1000L;
     private static final long FIX_TIMEOUT_MS = 25 * 1000L;
     // 위치 확보(최대 25초) + 전송 재시도까지 넉넉히 덮는 시간. 끝나면 즉시 풀어준다.
     private static final long TICK_WAKELOCK_MS = 90 * 1000L;
@@ -126,16 +119,28 @@ public class BootLocationForegroundService extends Service {
         if (!hasAnyLocationPermission()) {
             // 위치 권한이 아예 없으면(사용자가 설정에서 취소) startForeground(location) 자체가
             // SecurityException으로 죽는다. 알람은 유지해서 권한이 다시 생기면 자동 재개한다.
+            ProfileStore.setStopReason(ctx, "no_location_permission");
+            SharingStoppedNotifier.show(ctx, "위치 권한이 꺼져 있어요. 눌러서 다시 허용해주세요.");
             LocationWatchdog.scheduleNext(ctx, UPDATE_INTERVAL_MS);
             stopSelfSafely();
             return START_NOT_STICKY;
         }
         // startForegroundService()로 불릴 때마다 5초 안에 startForeground()가 필요하므로 매번 호출한다.
         if (!enterForeground()) {
+            // 대표적인 경우: 위치 "항상 허용"이 없는데 앱 화면 밖에서 재시작되려 할 때(Android 14+는
+            // 이때 위치 포그라운드 서비스를 거부한다). 조용히 멈추지 않고 사용자에게 알린다 -
+            // 알림을 눌러 앱을 열면 곧바로 다시 시작된다.
+            ProfileStore.setStopReason(ctx, "foreground_start_denied");
+            SharingStoppedNotifier.show(ctx, LocationUploader.hasBackgroundLocation(ctx)
+                    ? "위치 공유가 멈췄어요. 눌러서 다시 시작해주세요."
+                    : "위치 공유가 멈췄어요. 눌러서 다시 시작하고, 위치 권한을 '항상 허용'으로 바꿔주세요.");
             LocationWatchdog.scheduleNext(ctx, UPDATE_INTERVAL_MS);
             stopSelfSafely();
             return START_NOT_STICKY;
         }
+        SharingStoppedNotifier.cancel(ctx);
+        ProfileStore.setStopReason(ctx, null);
+        LocationHeartbeatWorker.schedule(ctx);
         if (!isRunning) {
             isRunning = true;
             startContinuousUpdates();
@@ -307,95 +312,7 @@ public class BootLocationForegroundService extends Service {
     }
 
     private void upload(double lat, double lng, float accuracy) {
-        Context ctx = getApplicationContext();
-        String memberId = ProfileStore.getMemberId(ctx);
-        String groupCode = ProfileStore.getGroupCode(ctx);
-        String databaseURL = ProfileStore.getDatabaseURL(ctx);
-        String name = ProfileStore.getName(ctx);
-        if (memberId == null || groupCode == null || databaseURL == null) return;
-
-        String base = databaseURL + "/groups/" + encode(groupCode) + "/members/" + encode(memberId);
-        boolean ok = false;
-        try {
-            JSONObject body = new JSONObject();
-            body.put("name", name);
-            body.put("lat", lat);
-            body.put("lng", lng);
-            body.put("accuracy", accuracy);
-            body.put("updatedAt", serverTimestamp());
-            // PATCH: 친구의 위치 요청 표시(locationRequestedAt)나 history 등 다른 필드는 지우지 않는다.
-            ok = requestWithRetry(base + ".json", "PATCH", body.toString());
-            if (!ok) {
-                // v1.19: PATCH가 어떤 이유로든 안 되면 예전(v1.16) 방식인 PUT으로라도 보낸다 -
-                // 위치 기록(history)은 덮어써지지만, 친구 화면에 위치가 안 뜨는 것보다 낫다.
-                ok = requestWithRetry(base + ".json", "PUT", body.toString());
-            }
-        } catch (Exception ignored) {}
-        if (ok) ProfileStore.setLastSentAt(ctx, System.currentTimeMillis());
-
-        long now = System.currentTimeMillis();
-        if (ok && now - ProfileStore.getLastHistoryWriteAt(ctx) >= LOCATION_HISTORY_INTERVAL_MS) {
-            try {
-                JSONObject h = new JSONObject();
-                h.put("lat", lat);
-                h.put("lng", lng);
-                h.put("accuracy", accuracy);
-                h.put("ts", serverTimestamp());
-                if (requestWithRetry(base + "/history.json", "POST", h.toString())) {
-                    ProfileStore.setLastHistoryWriteAt(ctx, now);
-                }
-            } catch (Exception ignored) {}
-        }
-    }
-
-    private static JSONObject serverTimestamp() throws Exception {
-        JSONObject ts = new JSONObject();
-        ts.put(".sv", "timestamp");
-        return ts;
-    }
-
-    // 잠깐 네트워크가 끊긴(엘리베이터, 지하, 기지국 전환 등) 경우를 위해 몇 번 다시 시도한다.
-    private static boolean requestWithRetry(String url, String method, String body) {
-        long[] backoff = {0L, 3000L, 8000L, 15000L};
-        for (long wait : backoff) {
-            if (wait > 0) {
-                try { Thread.sleep(wait); } catch (InterruptedException e) { return false; }
-            }
-            try {
-                int status = httpRequest(url, method, body);
-                if (status >= 200 && status < 300) return true;
-                if (status >= 400 && status < 500) return false; // 규칙/주소 문제는 재시도해도 소용없다
-            } catch (Exception ignored) {}
-        }
-        return false;
-    }
-
-    private static String encode(String s) {
-        try {
-            return URLEncoder.encode(s, "UTF-8");
-        } catch (Exception e) {
-            return s;
-        }
-    }
-
-    private static int httpRequest(String urlStr, String method, String body) throws Exception {
-        // v1.19: 안드로이드의 HttpURLConnection(OkHttp 기반)은 PATCH를 그대로 지원한다. v1.17~1.18은
-        // POST + x-http-method-override로 보냈는데, 서버가 이를 무시하면 위치가 내 노드 아래에
-        // 엉뚱한 자식으로 쌓여 친구 화면에 위치가 안 떴을 수 있다 - 그 우회를 없앴다.
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        try {
-            conn.setRequestMethod(method);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(15000);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.getBytes(StandardCharsets.UTF_8));
-            }
-            return conn.getResponseCode();
-        } finally {
-            conn.disconnect();
-        }
+        LocationUploader.upload(getApplicationContext(), lat, lng, accuracy);
     }
 
     private void createNotificationChannel() {

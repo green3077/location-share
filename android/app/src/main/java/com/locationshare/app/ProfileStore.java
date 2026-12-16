@@ -20,6 +20,8 @@ final class ProfileStore {
     private static final String KEY_LAST_LAT = "lastLat";
     private static final String KEY_LAST_LNG = "lastLng";
     private static final String KEY_LAST_ACCURACY = "lastAccuracy";
+    private static final String KEY_STOP_REASON = "stopReason";
+    private static final String KEY_STOP_REASON_AT = "stopReasonAt";
 
     private ProfileStore() {}
 
@@ -100,5 +102,24 @@ final class ProfileStore {
 
     static float getLastAccuracy(Context context) {
         return prefs(context).getFloat(KEY_LAST_ACCURACY, 0f);
+    }
+
+    // 서비스가 스스로 다시 켜지지 못한 이유(친구 화면 진단 표시용). null이면 정상.
+    static void setStopReason(Context context, String reason) {
+        SharedPreferences.Editor e = prefs(context).edit();
+        if (reason == null) {
+            e.remove(KEY_STOP_REASON).remove(KEY_STOP_REASON_AT);
+        } else if (!reason.equals(prefs(context).getString(KEY_STOP_REASON, null))) {
+            e.putString(KEY_STOP_REASON, reason).putLong(KEY_STOP_REASON_AT, System.currentTimeMillis());
+        }
+        e.apply();
+    }
+
+    static String getStopReason(Context context) {
+        return prefs(context).getString(KEY_STOP_REASON, null);
+    }
+
+    static long getStopReasonAt(Context context) {
+        return prefs(context).getLong(KEY_STOP_REASON_AT, 0L);
     }
 }
